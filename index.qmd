@@ -1,0 +1,81 @@
+# Introduction
+
+## Background
+
+Financial crises occur repeatedly across countries and over time, often causing serious economic disruption. When a crisis spreads out, asset prices usually fall quickly, banks suffer losses, and confidence in financial markets weakens. These effects often spread through the whole economy and affect firms, households, and governments at the same time.
+
+There are several areas of the financial system where crises might start. Some begin in banking, some are associated with debt, and some are associated with fluctuations in currency rates. Nevertheless, they frequently follow a similar pattern: financial institutions take on more exposure than they can properly handle, risks accumulate gradually, and credit expands too quickly.
+
+An obvious example is the global financial crisis of 2007–2009. It began in the US, mostly in the mortgage and housing markets, but it swiftly expanded internationally. As losses increased and confidence in financial institutions declined, what once appeared to be a local issue became a worldwide financial shock.
+
+According to @econobs_gfc, @ecb2009_crisis, one important lesson from the crisis is how connected modern financial systems are. Problems in one market can move quickly into others, which makes a crisis much harder to contain once it begins.
+
+The crisis also cannot be explained by one single cause. Problems in housing and mortgage lending were important, but deeper structural factors also mattered. @unctad2010_crisis argues that global imbalances, financial globalization, and changes in income distribution helped create the conditions that made the crisis more likely.
+
+For this reason, understanding how crises develop and spread remains an important area of research.
+
+## The Global Financial Crisis of 2007-2009
+
+Growing flaws in the US housing market led to the global financial catastrophe. Prior to the crisis, lending standards deteriorated and credit became more accessible. This made it possible for more households - many of which were unlikely to repay them over time - to take out mortgages.\
+\
+These flaws were less obvious as long as home values continued to rise. However, many borrowers were unable to make their payments when prices began to decline. Banks and other organisations that lend money for mortgages suffered losses as a result.
+
+The problem became much more serious because mortgages had been bundled into complex financial products and sold widely across financial markets. This meant that risk was spread through the system rather than staying in one place.
+
+At the same time, many banks relied heavily on short-term funding. The European Central Bank explains that this made them especially vulnerable when confidence in markets began to fall. As uncertainty increased, funding became harder to obtain, and central banks had to provide liquidity to support the system.
+
+@econobs_gfc; @ecb2009_crisis describes that a major turning point came with the collapse of Lehman Brothers in September 2008. After that, uncertainty rose sharply and financial stress spread quickly. Governments and central banks responded with emergency measures such as guarantees, liquidity support, and capital injections in order to prevent a wider collapse.
+
+The effects of the crisis went far beyond the financial sector. Output fell in many countries, unemployment increased, and recovery was slow. The crisis also showed major weaknesses in financial regulation, risk management, and broader macroeconomic policy.
+
+## Problem Statement
+
+Predicting financial crises is still a challenging task, even though economic research has improved over time. Financial systems today are more complex and more interconnected, which makes them harder to analyse. They are also more sensitive to both domestic and international shocks, meaning that risks can build up gradually without being immediately recognised.
+
+In most cases, financial crises are not caused by a single factor. Instead, they develop over time as a result of different elements interacting with each other. For example, rapid credit growth, large capital inflows, and weak financial regulation can all contribute to financial instability. These factors often overlap, which makes it difficult to clearly identify when risks are increasing .
+
+Another issue is that some early warning signs can be misunderstood. In particular, increases in credit and asset prices are often seen as positive developments linked to economic growth. However, they may also signal underlying vulnerabilities. This can delay policy responses. The global financial crisis of 2007–2009 illustrates this problem, as high levels of borrowing and weak lending standards were not addressed in time as noted in @imf_fincrisis
+
+At the same time, financial markets have become more globally connected. As a result, shocks in one country can spread quickly to others, increasing the overall impact. This makes crises more difficult to predict and manage. Traditional models, which are often based on individual countries and simpler assumptions, may not fully capture these cross-border effects @ecb_wp2614.
+
+Given these limitations, there is growing interest in alternative approaches such as machine learning. These methods can analyse large datasets and identify more complex relationships. They may therefore improve the detection of early warning signals, although their use in this area is still developing.
+
+## Research Aim
+
+The main aim of this thesis is to examine whether machine learning techniques can improve the early prediction of financial crises. The idea is that financial data may contain patterns that appear before a crisis becomes fully visible.
+
+A second aim is to compare machine learning models with more traditional approaches. This comparison helps show whether newer methods offer practical advantages in predictive performance.
+
+The thesis also aims to identify which indicators are most useful in signaling rising financial stress. If some variables appear consistently before crises, they may help policymakers and institutions monitor vulnerabilities more effectively.
+
+More broadly, the study contributes to the discussion about how modern data-driven methods can be used in economics. Machine learning is not meant to replace economic reasoning, but to support it.
+
+## Research Questions
+
+This thesis is guided by the following research questions:
+
+-   Can machine learning models improve the early prediction of financial crises?
+
+-   Which economic and financial indicators are most useful for identifying rising crisis risk?
+
+-   How do machine learning models compare with traditional approaches in predictive performance?
+
+-   Can machine learning detect patterns that standard economic models may miss?
+
+-   What are the main strengths and limitations of using machine learning in this context?
+
+## Structure of the Thesis
+
+The remainder of this thesis is structured into five subsequent chapters to systematically address the research questions:
+
+**Chapter 2 (Literature Review):** We begin by mapping out the historical landscape of Early Warning Systems (EWS). This section traces the evolution of crisis forecasting from classic signal extraction methods to traditional econometric models, ultimately highlighting the critical structural and predictive gaps that modern data-driven approaches aim to resolve.
+
+**Chapter 3 (Methodology):** Here, we lay out our complete tactical game plan. This chapter focuses strictly on the mechanics of our approach: we detail the core architecture of the JST Macrohistory Database, our strategies for cleaning missing records, and how we handle severe target class imbalances. We also introduce our feature engineering framework—which transforms raw data into indicators of economic momentum—alongside the mathematical foundations of our four competing classifiers.
+
+**Chapter 4 (Results):** With the framework established, we dive into the empirical evidence. This chapter translates our data into visual insights, showcasing exploratory data distributions, multicollinearity diagnostics, and a head-to-head performance evaluation. Rather than inundating the text with raw programming outputs, we distill the findings down to the most critical figures, confusion matrices, and ROC curves to clearly demonstrate the predictive power gained through feature engineering.
+
+**Chapter 5 (Conclusion):** Finally, we tie all our findings back to the bigger picture. We summarize the core takeaways of our model comparison, address the practical challenges of balancing algorithmic complexity with macroprudential policy transparency, and outline a clear path forward for future research in data-driven economics.Statement on AI Usage
+
+## Statement of AI Usage
+
+During the preparation of this thesis, advanced language models and generative AI tools were used exclusively to assist with language editing, stylistic refinement, and text clarity. These tools were applied to enhance academic phrasing, correct grammatical syntax, and optimize the structure of the analytical code where necessary. All original conceptual design, data sourcing, model training, interpretation of empirical findings, and drafting of substantive arguments were conducted independently by the author. The ultimate responsibility for the academic integrity and content of this research rests entirely with the candidate.

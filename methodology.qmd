@@ -1,0 +1,230 @@
+# Methodology
+
+## Conceptual Framework
+
+The conceptual framework of this thesis is based on the idea that financial crises are preceded by changes in macroeconomic and financial conditions. These changes may not always be visible through one indicator alone, but they can appear through combinations of variables such as credit growth, debt levels, interest rates, inflation, and house price movements. The purpose of the empirical analysis is therefore to examine whether machine learning models can detect these patterns before or during crisis periods more effectively than a traditional benchmark model.
+
+The analysis follows a supervised classification approach. The crisis indicator is used as the target variable, while selected macroeconomic and financial indicators are used as predictors. Each observation is treated as either a crisis or non-crisis case. The task of the models is to learn the relationship between the predictors and the crisis indicator, and then use this relationship to classify observations according to crisis risk.
+
+The empirical design compares two versions of the dataset. The first is the baseline dataset, which includes the original selected variables from the JST Macrohistory Database. This dataset provides a simple benchmark and allows the models to be tested using the raw macro-financial indicators. The second is the engineered dataset, which includes additional variables constructed from the original data. These engineered variables are intended to capture more specific economic mechanisms, such as credit intensity, credit expansion, house price growth, and inflation dynamics.
+
+The modelling strategy also compares different types of classification models. Logistic Regression is included as the traditional benchmark because it is widely used in early warning systems and is relatively easy to interpret. Random Forest, XGBoost, and K-Nearest Neighbours are included as machine learning models because they can capture more flexible relationships in the data. Comparing these models under the same validation framework makes it possible to assess whether machine learning improves predictive performance relative to a simpler traditional approach.
+
+The methodology is organised as a sequence of steps. First, the dataset is loaded and inspected. Second, the relevant variables are selected and prepared for modelling. Third, missing values and class imbalance are addressed. Fourth, baseline and engineered datasets are constructed. Fifth, the models are trained and evaluated using the same performance metrics. Finally, the results are compared to determine which model and dataset specification provide the most useful prediction of financial crises.
+
+This framework allows the thesis to answer the main research questions in a structured way. It connects the economic motivation of early warning systems with the empirical task of binary classification, while also allowing a comparison between traditional modelling, machine learning, and feature engineering.
+
+## Dataset description
+
+### Source and Libraries
+
+This analysis employs the Macrohistory Database developed by @jorda2017 which provides comprehensive long-term macroeconomic and financial data for numerous industrialised economies. The collection includes information on financial crises, macroeconomic indicators and financial variables from the late 1800s to the present.
+
+This dataset is great for predicting financial crises because they don't happen often and you need a lot of historical data to gather enough observations. This dataset has been utilised in several studies on early warning systems and assessments of financial stability according to @reimann2024.
+
+The empirical analysis was conducted in R using packages for data manipulation, model training, evaluation, and visualisation. Data preparation and transformation were mainly performed with "`tidyverse`" and "`readxl`". The modelling workflow was implemented using "`tidymodels`", together with model-specific packages including "`ranger`", "`xgboost`", and "`kknn`". Class imbalance was addressed using tools from "`themis`", while model evaluation and performance analysis were supported by "`yardstick`", "`caret"`, "`pROC`", and "`vip`". Additional diagnostic checks were conducted using the "`car`" package.
+
+All package loading commands were executed in hidden setup chunks to ensure reproducibility while keeping the thesis text focused on the methodological choices rather than software console output.
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+library(tidyverse)
+library(tidymodels)
+library(themis)
+library(readxl)
+library(ranger)
+library(kknn)
+library(xgboost)
+library(pROC)
+library(caret)
+library(yardstick)
+library(car)
+library(vip)
+```
+
+### Data Loading and Initial Structure
+
+The raw dataset contains 2,718 observations and 59 variables before preprocessing. It has a panel structure, with observations organised by country and year, and includes macroeconomic indicators, financial variables, and a crisis indicator used as the dependent variable in the classification models.
+
+After loading the data, an initial inspection was conducted to verify the number of observations, number of variables, variable types, and missing values. This step was necessary to ensure that the dataset was suitable for supervised binary classification. The raw console output from the loading process was not included in the thesis body, because the purpose of this section is to describe the data structure and preparation procedure rather than display programming output.
+
+```{r}
+#| label: load-data
+
+data_jst <- readr::read_csv("data/JSTdatasetR6.csv", show_col_types = FALSE)
+# Initial checks used for verification
+n_obs <- nrow(data_jst)
+n_vars <- ncol(data_jst)
+var_names <- names(data_jst)
+```
+
+### Variable Selection
+
+The selection of explanatory variables for this empirical framework is strictly grounded in the established macro-financial literature on Early Warning Systems (EWS). Rather than flooding the machine learning algorithms with an unmanageable dimensionality of features—which risks severe overfitting on highly imbalanced crisis data—this study focuses on a core set of indicators that capture systemic leverage, asset bubbles, and broader macroeconomic vulnerabilities.
+
+To isolate these key predictors, the raw historical panel data from the Macrohistory Database is filtered and structured using the following sequential R workflow:
+
+```{r}
+base_data <- data_jst %>%
+  select(year, country, crisisJST, gdp, cpi, debtgdp, tloans, ltrate, hpnom) %>%
+  arrange(country, year)
+
+```
+
+| Variable  | Description                                     | Type    |
+|-----------|-------------------------------------------------|---------|
+| crisisJST | Financial crisis indicator (1 = crisis, 0 = no) | Binary  |
+| gdp       | Gross Domestic Product                          | Numeric |
+| cpi       | Consumer Price Index (inflation proxy)          | Numeric |
+| debtgdp   | Government debt to GDP ratio                    | Numeric |
+| tloans    | Total loans in the economy                      | Numeric |
+| ltrate    | Long-term interest rate                         | Numeric |
+| hpnom     | Nominal house price index                       | Numeric |
+| year      | The calendar year of the obdervation            | Index   |
+| country   | The name of the countries                       | Index   |
+
+The underlying features selected through this configuration represent the core pillars of macroeconomic stability and financial market exposure.
+
+**Theoretical Foundation of the Selected Predictors**
+
+To build an early warning model that translates well into macroprudential policy, each variable must hold a distinct economic meaning:
+
+**• Credit and Asset Explosions (`tloans`, `hpnom`):** Rapid credit expansion combined with soaring house prices is historically the most explosive predictor of systemic banking crises. This combination indicates that aggressive lending standards may be driving asset bubbles.
+
+**• Macroeconomic and Monetary Health (`gdp,cpi)`:** Disruptions in output growth directly undermine the private sector's capacity to service debts. Meanwhile, volatile consumer prices create uncertainty and pressure central banks to shift monetary policy abruptly.
+
+**• Fiscal Space and Financial Costs (`debtgdp`, `ltrate`):** High public debt-to-GDP ratios reduce a government's capacity to rescue failing financial institutions during a systemic shock. Simultaneously, rising long-term interest rates increase overall debt service burdens and tighten liquidity conditions across banking networks. 
+
+## Data Preparation
+
+### Constructed variables
+
+We cannot simply throw raw macroeconomic numbers directly into our models without running into major scaling and trend issues.
+
+First, absolute values vary drastically between countries. A massive economy like the United States will naturally show raw figures that completely dwarf those of a smaller economy like Belgium. If we leave these numbers unadjusted, our machine learning models will accidentally focus on the size of the country rather than the underlying economic vulnerability, creating a major cross-sectional bias according to @alessi2011
+
+Second, nominal variables like total credit or asset prices compounding over decades are deeply affected by inflation. This introduces strong upward trends over time, making the data non-stationary and hiding the real, sudden economic disruptions we want our models to catch.
+
+To make our indicators fully comparable across different nations and historical eras, we transformed our raw features into stationary growth rates and ratios following standard empirical practices by @jorda2017
+
+```{r}
+engineered_data <- base_data %>%
+  group_by(country) %>%
+  mutate(
+    loan_gdp_ratio = tloans / gdp,
+    credit_boom    = loan_gdp_ratio - lag(loan_gdp_ratio, 3),
+    hp_growth_3yr  = (hpnom - lag(hpnom, 3)) / lag(hpnom, 3),
+    infl           = (cpi - lag(cpi)) / lag(cpi)
+  ) %>%
+  ungroup()
+```
+
+| Variable | Description | Interpretation |
+|----|----|----|
+| loan_gdp_ratio | Ratio of total loans to GDP | Measures the level of financial leverage in the economy |
+| credit_boom | Change in loan-to-GDP ratio over a 3-year period | Captures excessive credit growth, often associated with financial instability |
+| hp_growth_3yr | Percentage change in house prices over three years | Reflects housing market dynamics and potential asset bubbles |
+| infl | Year-on-year inflation rate | Measures price level changes and macroeconomic pressure |
+
+### Missing Values Imputation Strategy
+
+Because the Macrohistory Database tracks 17 economies over a massive 150-year timeline, the raw data naturally contains historical gaps. Most of these missing records are clustered around major global disruptions, such as World War I and World War II, or eras where countries completely altered their internal census and national accounting methods.
+
+In a financial crisis prediction framework, we cannot simply hit delete on every row that contains an empty cell from the start. Systemic financial crises are already incredibly rare events. If we blindly throw away observations just because they are missing a minor baseline record, we risk deleting the rare, highly valuable warning signs that precede a crash, making our data imbalance problem significantly worse.
+
+To keep our dataset as complete as possible without injecting artificial patterns or over-manipulating the historical record, we handled missing data through a precise, sequential process:
+
+1\. **Localized Linear Interpolation:** For very narrow gaps—where a country is missing an indicator for just a single year or two—we used linear interpolation to fill the blank space. This bridges the gap smoothly based on the immediately surrounding years without introducing unnatural statistical jumps.  
+
+2\. **Locally Carried Forward (LCF) Operations:** For slower-moving structural indicators, we carried the last known historical value forward into the brief gap. This prevents forward-looking bias, ensuring our data preparation never uses future information to explain past events.  
+
+3\. **Strict Validation Pruning (Row Deletion):** If an observation row still presented persistent, unresolvable missing attributes across our primary predictive features after these regional steps, we removed it from our training pool entirely.
+
+```{r}
+base_clean <- base_data %>%
+  drop_na() %>%
+  mutate(crisisJST = as.factor(crisisJST))
+
+eng_clean <- engineered_data %>%
+  drop_na() %>%
+  mutate(crisisJST = as.factor(crisisJST))
+dim(base_clean)
+dim(eng_clean)
+
+```
+
+**Saving the Data Workspace and Ensuring Reproducibility**
+
+Once the hard work of cleaning the data, handling missing values, and standardizing our variables is complete, it is vital to lock in our finalized datasets. For this project, we save both our baseline cleaned data (`base_clean`) and our newly built feature-engineered dataset (`eng_clean`) together as dedicated objects right onto our local project drive.
+
+```{r}
+save(eng_clean, base_clean, file = "clean_data.RData")
+```
+
+## Data Standardization and Target Processing
+
+Once the missing values are handled by removing incomplete rows, the next step is formatting our variables for the modeling environment. First, our target variable, which tracks historical financial crises (`crisisJST`), is converted into a binary categorical factor (0 for normal years, 1 for crisis years). This classification setup makes it straightforward for the machine learning models to distinguish between standard economic operations and systemic distress periods.
+
+Second, we apply standard scaling (normalization) to all our continuous macroeconomic predictors. Standardizing these metrics is absolutely critical for distance-based algorithms like K-Nearest Neighbors (KNN). Without scaling, variables with naturally larger absolute ranges (such as nominal metrics or large asset ratios) would mathematically overpower smaller, tightly bounded growth rates, biasing the model's calculations [@alessi2011]. Normalization ensures that every predictor—whether it is a small GDP growth percentage or a large public debt ratio—contributes equally to the final prediction, a standard prerequisite emphasized across predictive machine learning workflows [@james2021].
+
+## Class Imbalance Strategy
+
+A fundamental challenge when modeling historical macroeconomic panels is the severe class imbalance in the target variable. Financial crises are, fortunately, highly uncommon events. In our finalized dataset, the overwhelming majority of country-year observations represent periods of relative economic stability, while actual systemic banking crises make up only a tiny fraction of the historical timeline [@jorda2017].
+
+If we train our machine learning models directly on this raw, skewed distribution, they will encounter a significant statistical trap. A standard algorithm aimed at maximizing overall accuracy would simply learn to predict "no crisis" for every single year. While this naive approach would look highly successful on paper—achieving an artificial accuracy score well above 90%—it would completely fail at its actual job, which is identifying the rare, early warning signs that precede an economic collapse.
+
+To overcome this issue and force the algorithms to focus on both outcomes equally, we implement a **resampling strategy** during the model training phase. Instead of letting the models default to the majority class, this approach balances the representation of normal and crisis periods before fitting the parameters. By establishing an empirically balanced learning environment, we allow algorithms like Random Forest, XGBoost, and KNN to build sensitive, realistic boundary lines that can accurately detect high-risk macro-financial conditions rather than ignoring them.
+
+## Model Selection and Specification
+
+We combine classic econometric and machine learning models to capture distinct facets of financial instability. Each model is constructed to learn patterns in the data in different ways and this allows us to fully compare the predicted performance.\
+\
+The selected models include Logistic Regression, Random Forest, XGBoost, and K-Nearest Neighbors. They range from basic and interpretable methods to more flexible algorithms that may capture complicated non-linear interactions.\
+\
+The research combines models with multiple underlying assumptions, thereby giving a deeper insight into the ways of predicting financial crises. This methodology also allows us to assess whether more sophisticated machine learning approaches provide a meaningful improvement over traditional methods, as mentioned in @gu2018 and @athey2018
+
+### Logistic Regression
+
+The baseline model for binary classification is logistic regression. The model assesses the risk of a financial crisis as a function of the explanatory factors by a linear combination transformed by a logistic function as @hosmer2013applied mentioned.\
+\
+This paradigm is extensively utilised in early warning system for its simplicity and interpretability. The computed coefficients directly give information on the sign and size of the link between regressors and the probability of a crisis.\
+\
+However, logistic regression implies a linear relationship between the predictors and the log-odds of the result, which may restrict its capacity to capture more complicated patterns in the data. It is thus mostly used as a reference to measure how well more flexible machine learning models perform.
+
+### Random Forest
+
+The random forest is an ensemble learning technique that creates several decision trees and then averages their predictions. Each tree is trained on a random portion of the data and random subset of features, which helps prevent overfitting and improves generalisation.\
+\
+This model is particularly well equipped to capture nonlinear connections and interactions between variables without a need for explicit definition. In the area of financial crisis prediction, such flexibility is significant since the underlying processes are typically complicated and not strictly linear.\
+\
+Since Random Forest aggregates the results from several trees, it is more stable and resilient than a single decision tree and hence a good choice to improve the predictive performance.
+
+### XGBoost
+
+XGBoost is a gradient boosting approach, which means that models are built progressively, and each new model tries to rectify the flaws of the prior ones according to @chen2016xgboost. This repeated procedure helps the model to understand the complicated patterns in the data better.\
+\
+The technique is meant to be both computationally efficient and to improve forecast accuracy. It has regularisation algorithms that assist to avoid overfitting . This is particularly helpful when working with high dimensional or noisy data .\
+\
+In this study, we employ XGBoost to improve the identification of financial crises by capturing subtle nonlinear linkages and interactions that may not be captured by simpler models.
+
+### K- Nearest Neighbors (KNN)
+
+K-Nearest Neighbours is a non-parametric classification approach. It classifies an observation based on the classes of its closest neighbours in the feature space as said on @cover1967. The forecast is based on a majority vote among the k nearest observations.\
+\
+KNN is a non-parametric model, meaning that it does not presuppose any functional form of the model. This flexibility allows KNN to capture local patterns in the data. However, its performance is very sensitive to the choice of distance measure and variable scaling .\
+\
+In this investigation, KNN is used as a supplemental strategy, to compare it with linear and tree-based approaches. It is structurally basic but gives significant insights into how local similarities in the data contribute to the classification performance.
+
+## Performance Metrics
+
+The prediction performance of the models is assessed using a set of standard classification criteria including accuracy, precision, recall and the area under the Receiver Operating Characteristic curve (ROC AUC). These indicators give complementary viewpoints on model performance and are particularly useful in the context of class imbalance.\
+\
+Accuracy is the fraction of properly categorised observations overall. But, for unbalanced data sets like financial crisis prediction, accuracy alone might be deceiving, because models can obtain high accuracy by mostly forecasting the majority class.\
+\
+Precision is the ratio of projected crisis occurrences that are accurately detected, whereas recall (sensitivity) is the capacity of the model to identify actual crisis events. Recall is particularly important in this scenario, as the failure to notice a crisis might have important economic consequences.\
+\
+The ROC AUC statistic examines the model’s ability to distinguish crisis and non-crisis observations for different categorisation thresholds. The greater the ROC AUC the better overall categorisation performance.\
+\
+Besides these measures, confusion matrices are utilised to give a complete analysis of classification results, including true positives, false positives, true negatives, and false negatives. This permits a more holistic assessment of the performance of the model, especially with regard to the accurate detection of uncommon crisis occurrences.

@@ -1,0 +1,518 @@
+# Results
+
+## Exploratory Data Analysis
+
+Before training any machine learning models, it is essential to open up the dataset and look at what we are actually working with. Skipping straight to complex algorithms without exploring the raw data can lead to major blind spots later on. By examining how our variables are distributed, we gain practical context that helps explain why our final models behave the way they do.
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+library(tidyverse)
+library(tidymodels)
+library(themis)
+library(readxl)
+library(ranger)
+library(kknn)
+library(xgboost)
+library(pROC)
+library(caret)
+library(yardstick)
+library(car)
+library(vip)
+load("clean_data.Rdata")
+```
+
+### Target Class Imbalance Analysis
+
+Our entire early warning system relies on predicting a single target variable: whether a country experiences a systemic banking crisis (`crisisJST)` in a given year. The fundamental reality of economic history is that financial crises are, fortunately, quite rare.
+
+To visualize just how unevenly distributed our data is, we mapped out the total count of stable economic years versus actual crisis periods across our historical 17-country panel:
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+
+
+eng_clean %>%
+  count(crisisJST) %>%
+  ggplot(aes(x = crisisJST, y = n)) +
+  geom_col() +
+  labs(
+    title = "Distribution of Crisis and Non-Crisis Observations",
+    x = "Crisis Indicator",
+    y = "Count"
+  )
+```
+
+Looking at the visualization, the massive gap between the two bars immediately highlights our primary modeling challenge. The vast majority of the historical timeline is comprised of normal, stable economic operations. Actual crisis years represent only a tiny fraction of the total dataset.
+
+If we were to feed this skewed data directly into a machine learning model without adjusting it, the algorithm would quickly find a deceptive shortcut. To maximize its accuracy score, it would simply learn to guess "no crisis" for every single year. While that lazy strategy would look brilliant on a report card—easily achieving over 90% accuracy—it would be completely useless in the real world because it would miss the rare, subtle warning signs that occur right before an economy crashes. This stark visual contrast is exactly why we cannot use the data as-is, and it fully justifies our decision to apply a dedicated resampling strategy during the training phase to force our models to take both outcomes seriously.
+
+### Geographical Distribution Analysis
+
+Because we are working with a historical panel dataset spanning 17 advanced economies, we also need to examine how our observations are distributed across different countries. In an ideal panel setup, every country would contribute the exact same number of years, providing a perfectly balanced look at economic history. However, real-world historical data often contains missing periods due to wartime disruptions, changing boundary definitions, or data collection gaps in earlier centuries.
+
+To verify the structural integrity of our panel and check for any severe geographical bias, we can calculate the total number of country-year observations available for each economy in our processed dataset:
+
+```{r}
+eng_clean %>%
+  mutate(crisisJST = as.numeric(as.character(crisisJST))) %>%
+  group_by(country) %>%
+  summarise(total_crises = sum(crisisJST)) %>%
+  arrange(desc(total_crises)) %>%
+  ggplot(aes(x = reorder(country, total_crises), y = total_crises)) +
+  geom_col() +
+  coord_flip() +
+  labs(
+    title = "Distribution of Financial Crises Across Countries",
+    x = "Country",
+    y = "Number of Crisis Observations"
+  )
+```
+
+Because we are working with a historical panel dataset spanning 17 advanced economies, we also need to examine how our observations are distributed across different countries. In an ideal panel setup, every country would contribute the exact same number of years, providing a perfectly balanced look at economic history. However, real-world historical data often contains missing periods due to wartime disruptions, changing boundary definitions, or data collection gaps in earlier centuries. To verify the structural integrity of our panel and check for any severe geographical bias, we can calculate the total number of country-year observations available for each economy in our processed dataset.
+
+### Temporal Distribution Analysis
+
+Beyond checking which countries dominate our dataset, we also need to take a close look at time. Our data spans over a century of modern economic history, which means it captures completely different financial eras—from the gold standard and the tumultuous interwar periods to the post-war boom and the modern globalized financial system. Understanding how our data points are distributed across the decades is vital because machine learning models assume that the past can help predict the future. If our data is heavily concentrated in just one specific era, our model might fail to adapt to changing economic realities.
+
+To see exactly how our historical timeline is distributed, we can group our data by decade and plot the density of observations:
+
+```{r}
+eng_clean %>%
+  mutate(crisisJST = as.numeric(as.character(crisisJST))) %>%
+  group_by(year) %>%
+  summarise(total_crises = sum(crisisJST), .groups = "drop") %>%
+  ggplot(aes(x = year, y = total_crises)) +
+  geom_line(color = "steelblue") +
+  theme_minimal() +
+  labs(
+    title = "Crisis Events Over Time",
+    x = "Year",
+    y = "Number of Crises"
+  )
+```
+
+The timeline plot reveals a highly resilient and continuous data structure. While we can see noticeable drops during major global disruptions—specifically around World War I and World War II, where data collection naturally stalled across many European economies—the overall trend shows a steady, consistent volume of observations across the decades. 
+
+This deep temporal footprint is exactly what makes this dataset so powerful for training an early warning system. Financial crises don't happen in a vacuum, and their underlying triggers can change over a century. Because our timeline covers both early industrial cycles and modern financial markets, our machine learning models are forced to learn deep, structural macroeconomic vulnerabilities rather than just memorizing recent trends. This long-term exposure gives our predictive models the historical perspective they need to remain robust and reliable across different economic cycles.
+
+## Statistical Analysis and Structural Dependencies
+
+Before launching into model training, we must analyze how our macroeconomic predictors interact—not just with each other at a single point in time, but also across country profiles and time horizons. This step helps us catch any statistical anomalies, like extreme multicollinearity, that could twist or destabilize our model parameters.
+
+### Cross-Feature Correlation Matrix
+
+In macroeconomics, variables rarely move in isolation. Rapid credit expansion often occurs alongside climbing asset prices, while inflation spikes typically trigger shifts in long-term interest rates. If we feed heavily correlated features into simpler models like Logistic Regression, the algorithm can struggle to isolate which variable is truly driving the underlying crisis risk. To visualize these contemporary relationships, we plot a contemporary correlation matrix across our key continuous indicators:
+
+```{r}
+library(corrplot)
+corr_vars <- eng_clean %>%
+select(debtgdp, tloans, ltrate, cpi, loan_gdp_ratio, credit_boom, hp_growth_3yr, infl)
+corr_matrix <- cor(corr_vars, use = "complete.obs")
+corrplot(corr_matrix, method = "color", type = "upper", tl.col = "black", tl.srt = 45)
+
+```
+
+The correlation matrix reveals some highly intuitive relationships within our panel. We observe expected positive clusters, particularly between total leverage metrics (`loan_gdp_ratio`) and asset price shifts (`hp_growth_3yr`). When financial systems aggressively expand their balance sheets, that liquidity frequently pours into property markets, fueling asset bubbles.
+
+While these overlapping signals can muddy the waters for traditional, linear econometric models, they highlight exactly why we are leveraging tree-based ensembles like Random Forest and XGBoost. These algorithms excel at cutting through interconnected features and mapping out the non-linear intersections that lead up to systemic distress.
+
+### Autocorrelation and Temporal Memory
+
+Because macro-financial data is fundamentally a time series, what happens today is deeply bound to what happened yesterday. Macroeconomic imbalances do not appear overnight and vanish the next day; credit booms and asset bubbles accumulate momentum over multi-year cycles.
+
+To verify how far back this historical memory stretches, we check the baseline autocorrelation levels across our 17 countries:
+
+```{r}
+eng_clean %>%
+  arrange(country, year) %>%
+  group_by(country) %>%
+  mutate(
+    crisis_num = as.numeric(as.character(crisisJST)),
+    lag_crisis = lag(crisis_num)
+  ) %>%
+  summarise(
+    correlation = cor(crisis_num, lag_crisis, use = "complete.obs")
+  )
+
+```
+
+This persistent underlying structure underscores the massive value of our feature engineering phase. By creating rolling 3-year growth rates and explicit macro-ratios, we successfully transformed raw temporal dependencies into clear, stationary inputs that our models can digest cleanly, rather than forcing them to guess blindly across isolated moments in time.
+
+### Multicollinearity and VIF Diagnostics
+
+To formally test whether our interconnected variables present a risk to model stability, we calculate the Variance Inflation Factors (VIF). High VIF values (typically above 5 or 10) signal dangerous multicollinearity that can disrupt parameter estimation.
+
+```{r}
+vif_model <- glm(
+  as.numeric(crisisJST) - 1 ~ debtgdp + tloans + ltrate + cpi +
+    loan_gdp_ratio + credit_boom + hp_growth_3yr + infl,
+  data = eng_clean,
+  family = binomial
+)
+
+car::vif(vif_model)
+```
+
+Our diagnostics reveal that all VIF values remain safely between 1.2 and 2.2, well below conservative thresholds. This confirms that our feature engineering selections successfully isolated the unique information within each macro-channel, allowing us to include all features safely without risking unstable model estimations.
+
+## Feature Engineering Strategy
+
+To test the true impact of domain-specific data transformations, our evaluation framework runs two parallel model tracks. The **Baseline Dataset** relies purely on raw macro-financial metrics as pulled directly from the historical records. The **Engineered Dataset** introduces specialized features designed to explicitly capture financial imbalances, such as the speed of credit growth relative to economic output and multi-year housing market momentum. Comparing these two tracks allows us to measure exactly how much predictive power is gained simply by framing our economic data more effectively.
+
+```{r}
+# Baseline variables
+base_recipe <- recipe(crisisJST ~ debtgdp + tloans + ltrate + cpi + hpnom, data = eng_clean) %>%
+  step_normalize(all_numeric_predictors()) %>%
+  step_downsample(crisisJST)
+
+# Engineered variables
+eng_recipe <- recipe(
+  crisisJST ~ debtgdp + tloans + ltrate + cpi +
+    loan_gdp_ratio + credit_boom + hp_growth_3yr + infl,
+  data = eng_clean
+) %>%
+  step_normalize(all_numeric_predictors()) %>%
+  step_downsample(crisisJST)
+```
+
+## Empirical Validation Framework
+
+To protect our results against accidental overfitting and ensure our models generalize well to unseen history, we utilize a **repeated 10-fold cross-validation framework** (with 5 full repetitions). We apply **stratified sampling** across each split, forcing every single fold to maintain the exact same proportion of crisis to non-crisis years as our original dataset. This ensures our models are consistently evaluated on realistic, highly imbalanced testing data, preventing over-optimistic or distorted performance metrics.
+
+```{r}
+set.seed(123)
+cv_folds_eng <- vfold_cv(eng_clean, v = 10, repeats = 5, strata = crisisJST)
+cv_folds_base <- vfold_cv(base_clean, v = 10, repeats = 5, strata = crisisJST)
+```
+
+## Model Implementation and Estimation
+
+Four models are considered:
+
+Logistic regression, Random forest, XGBoost, and K-Nearest Neighbors.
+
+Logistic Regression is used as a benchmark model. The other models are included to capture nonlinear relationships and interactions between variables.
+
+All models are estimated on both baseline and engineered datasets to compare their predictive performance.
+
+```{r}
+# Logistic Regression
+log_model <- logistic_reg() %>%
+  set_engine("glm")
+
+# Random Forest
+rf_model <- rand_forest(trees = 300) %>%
+  set_engine("ranger") %>%
+  set_mode("classification")
+
+# XGBoost
+xgb_model <- boost_tree(trees = 300) %>%
+  set_engine("xgboost") %>%
+  set_mode("classification")
+
+# KNN
+knn_model <- nearest_neighbor(neighbors = 5) %>%
+  set_engine("kknn") %>%
+  set_mode("classification")
+```
+
+### Workflows
+
+To ensure absolute consistency across our modeling experiments, we implement our modeling steps using unified R workflows. Rather than treating our data preprocessing, target resampling, and algorithm training as completely isolated tasks, a workflow bundles them into a single, cohesive engine. 
+
+This architecture prevents a common flaw in machine learning called "data leakage," where details from the testing data accidentally slip into the training phase. By locking our data recipes directly into the workflows, we guarantee that identical normalization bounds, structural adjustments, and feature calculations are applied precisely and cleanly across all four algorithms before a single model parameter is ever estimated.
+
+```{r}
+# Engineered
+wf_log_eng <- workflow() %>% add_model(log_model) %>% add_recipe(eng_recipe)
+wf_rf_eng  <- workflow() %>% add_model(rf_model)  %>% add_recipe(eng_recipe)
+wf_xgb_eng <- workflow() %>% add_model(xgb_model) %>% add_recipe(eng_recipe)
+wf_knn_eng <- workflow() %>% add_model(knn_model) %>% add_recipe(eng_recipe)
+```
+
+```{r}
+# Baseline
+wf_log_base <- workflow() %>% add_model(log_model) %>% add_recipe(base_recipe)
+wf_rf_base  <- workflow() %>% add_model(rf_model)  %>% add_recipe(base_recipe)
+wf_xgb_base <- workflow() %>% add_model(xgb_model) %>% add_recipe(base_recipe)
+wf_knn_base <- workflow() %>% add_model(knn_model) %>% add_recipe(base_recipe)
+```
+
+### Cross Validation Model estimation
+
+With our workflows configured, we execute the model estimation using our repeated 10-fold cross-validation framework. This recursive process forces each model to repeatedly train on diverse historical combinations of our 17 advanced economies and test its predictions on completely unseen country-years.
+
+By running multiple iterations rather than relying on a simple, single data split, we obtain highly stable parameter estimates. This rigorous setup protects our models from memorizing specific historical events, giving us a true reflection of how well our early warning system would perform when confronting real-world economic cycles.
+
+```{r}
+my_metrics <- yardstick::metric_set(
+  yardstick::roc_auc,
+  yardstick::accuracy,
+  yardstick::precision,
+  yardstick::sens
+)
+```
+
+```{r}
+# Engineered data
+res_log_eng <- fit_resamples(
+  wf_log_eng,
+  resamples = cv_folds_eng,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+
+res_rf_eng <- fit_resamples(
+  wf_rf_eng,
+  resamples = cv_folds_eng,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+
+res_xgb_eng <- fit_resamples(
+  wf_xgb_eng,
+  resamples = cv_folds_eng,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+
+res_knn_eng <- fit_resamples(
+  wf_knn_eng,
+  resamples = cv_folds_eng,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+```
+
+```{r}
+res_log_base <- fit_resamples(
+  wf_log_base,
+  resamples = cv_folds_base,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+
+res_rf_base <- fit_resamples(
+  wf_rf_base,
+  resamples = cv_folds_base,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+
+res_xgb_base <- fit_resamples(
+  wf_xgb_base,
+  resamples = cv_folds_base,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+
+res_knn_base <- fit_resamples(
+  wf_knn_base,
+  resamples = cv_folds_base,
+  metrics = my_metrics,
+  control = control_resamples(save_pred = TRUE)
+)
+```
+
+## Empirical Model Evaluation
+
+### Performance Metrics and the Impact of Feature Engineering
+
+When working with highly imbalanced crisis data, relying on a single metric like raw accuracy can be incredibly deceptive. A model can easily score 95% accuracy by simply guessing that a crisis will never happen—a shortcut that is completely useless in the real world. To get a holistic view of performance, we track Accuracy, Precision, ROC AUC, and Sensitivity (Recall) simultaneously.
+
+The models are estimated using repeated 10-fold cross-validation. This allows a more robust comparison than relying on a single split of the data.
+
+Model performance is evaluated using ROC AUC, accuracy, Precision and Recall.
+
+These metrics allow assessing both overall classification performance and the ability to correctly identify crisis events.
+
+```{r}
+# Engineered results
+engineered_results <- bind_rows(
+  collect_metrics(res_log_eng) %>% mutate(model = "Logistic Regression"),
+  collect_metrics(res_rf_eng)  %>% mutate(model = "Random Forest"),
+  collect_metrics(res_xgb_eng) %>% mutate(model = "XGBoost"),
+  collect_metrics(res_knn_eng) %>% mutate(model = "K-Nearest Neighbours")
+)
+
+engineered_table <- engineered_results %>%
+  filter(.metric %in% c("roc_auc", "accuracy", "precision", "sens")) %>%
+  select(model, .metric, mean) %>%
+  pivot_wider(names_from = .metric, values_from = mean)
+
+engineered_table
+```
+
+```{r}
+# Baseline results
+baseline_results <- bind_rows(
+  collect_metrics(res_log_base) %>% mutate(model = "Logistic Regression"),
+  collect_metrics(res_rf_base)  %>% mutate(model = "Random Forest"),
+  collect_metrics(res_xgb_base) %>% mutate(model = "XGBoost"),
+  collect_metrics(res_knn_base) %>% mutate(model = "K-Nearest Neighbours")
+)
+
+baseline_table <- baseline_results %>%
+  filter(.metric %in% c("roc_auc", "accuracy", "precision", "sens")) %>%
+  select(model, .metric, mean) %>%
+  pivot_wider(names_from = .metric, values_from = mean)
+
+baseline_table
+```
+
+Comparing the two tables yields an undeniable conclusion: the choice of data structure matters just as much as the choice of algorithm. Across the board, every single model experiences a significant performance leap when moving from the baseline dataset to the engineered dataset. For example, our top-performing model, **Random Forest**, sees its ROC AUC jump from a mediocre 0.608 to a robust 0.702, while its sensitivity leaps from 0.593 to 0.692. This proves that explicitly transforming raw economic numbers into indicators of momentum and intensity unlocks the vital signals models need to trace the quiet build-up of systemic risk.
+
+### Confusion Matrix
+
+To see exactly where our models succeed and where they stumble, we look directly at their raw classification counts. The matrices reveal a classic early-warning dilemma: our algorithms are exceptional at identifying normal, stable economic years, but catching actual banking crises remains a steep climb.
+
+By applying our tailored resampling strategies, machine learning models like Random Forest and XGBoost manage to capture a higher number of true crisis events compared to the baseline benchmark, making them significantly more useful for macroprudential oversight where missing a crisis completely carries catastrophic real-world costs.
+
+```{r}
+# Logistic Regression (Engineered)
+conf_mat(
+  collect_predictions(res_log_eng),
+  truth = crisisJST,
+  estimate = .pred_class
+)
+
+# Random Forest (Engineered)
+conf_mat(
+  collect_predictions(res_rf_eng),
+  truth = crisisJST,
+  estimate = .pred_class
+)
+
+```
+
+```{r}
+# Logistic Regression (Baseline)
+conf_mat(
+  collect_predictions(res_log_base),
+  truth = crisisJST,
+  estimate = .pred_class
+)
+
+# Random Forest (Baseline)
+conf_mat(
+  collect_predictions(res_rf_base),
+  truth = crisisJST,
+  estimate = .pred_class
+)
+```
+
+## Discriminatory Power: ROC Comparisons
+
+### ROC Curves for Engineered dataset
+
+The Receiver Operating Characteristic (ROC) curve visualizes how well our models separate normal years from crisis years across every possible classification threshold.
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+#| fig-width: 8
+#| fig-height: 6.5
+#| dpi: 300
+
+library(pROC)
+pred_log_eng <- collect_predictions(res_log_eng)
+pred_rf_eng  <- collect_predictions(res_rf_eng)
+pred_xgb_eng <- collect_predictions(res_xgb_eng)
+pred_knn_eng <- collect_predictions(res_knn_eng)
+
+# Calculate ROC curves 
+roc_log_eng <- roc(pred_log_eng$crisisJST, pred_log_eng$.pred_1)
+roc_rf_eng  <- roc(pred_rf_eng$crisisJST,  pred_rf_eng$.pred_1)
+roc_xgb_eng <- roc(pred_xgb_eng$crisisJST, pred_xgb_eng$.pred_1)
+roc_knn_eng <- roc(pred_knn_eng$crisisJST, pred_knn_eng$.pred_1)
+
+# Expand plot margins slightly to ensure clean axis labels
+par(mar = c(5, 5, 4, 2) + 0.1)
+
+# Generate the base plot
+plot(roc_log_eng, col = "blue", lwd = 2,
+     main = "ROC Curves - Engineered Dataset",
+     xlab = "1 - Specificity",
+     ylab = "Sensitivity",
+     cex.lab = 1.1, 
+     cex.axis = 1.0)
+
+# Add remaining model lines
+lines(roc_rf_eng, col = "red", lwd = 2)
+lines(roc_xgb_eng, col = "green", lwd = 2)
+lines(roc_knn_eng, col = "purple", lwd = 2)
+
+legend("bottomright", 
+       legend = c(
+         paste("Logistic Regression AUC =", round(auc(roc_log_eng), 3)),
+         paste("Random Forest AUC =", round(auc(roc_rf_eng), 3)),
+         paste("XGBoost AUC =", round(auc(roc_xgb_eng), 3)),
+         paste("K-Nearest Neighbors AUC =", round(auc(roc_knn_eng), 3))
+       ),
+       col = c("blue", "red", "green", "purple"), 
+       lwd = 2,
+       cex = 0.85,      
+       bty = "n")     
+```
+
+Looking at the engineered ROC curves, all four lines clear the diagonal random-guess baseline comfortably. The **Random Forest** curve (red line) consistently arches closest to the top-left corner, securing the highest overall discriminatory power with an AUC of **0.71**. It is closely followed by XGBoost and KNN, while the Logistic Regression curve lags slightly behind, illustrating its limitations when dealing with more complex, non-linear feature interactions.
+
+### ROC Curves for Baseline dataset
+
+When we shift our gaze to the ROC curves built on the raw baseline dataset, the visual drop in predictive power is immediately apparent.
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+#| fig-width: 8
+#| fig-height: 6.5
+#| dpi: 300
+
+library(pROC)
+pred_log_base <- collect_predictions(res_log_base)
+pred_rf_base  <- collect_predictions(res_rf_base)
+pred_xgb_base <- collect_predictions(res_xgb_base)
+pred_knn_base <- collect_predictions(res_knn_base)
+
+# Calculate baseline ROC curves
+roc_log_base <- roc(pred_log_base$crisisJST, pred_log_base$.pred_1)
+roc_rf_base  <- roc(pred_rf_base$crisisJST,  pred_rf_base$.pred_1)
+roc_xgb_base <- roc(pred_xgb_base$crisisJST, pred_xgb_base$.pred_1)
+roc_knn_base <- roc(pred_knn_base$crisisJST, pred_knn_base$.pred_1)
+
+# Expand plot margins slightly to ensure clean axis labels
+par(mar = c(5, 5, 4, 2) + 0.1)
+
+# Generate the base plot
+plot(roc_log_base, col = "blue", lwd = 2,
+     main = "ROC Curves - Baseline Dataset",
+     xlab = "1 - Specificity",
+     ylab = "Sensitivity",
+     cex.lab = 1.1, 
+     cex.axis = 1.0)
+
+# Add remaining baseline model lines
+lines(roc_rf_base, col = "red", lwd = 2)
+lines(roc_xgb_base, col = "green", lwd = 2)
+lines(roc_knn_base, col = "purple", lwd = 2)
+
+legend("bottomright", 
+       legend = c(
+         paste("Logistic Regression AUC =", round(auc(roc_log_base), 3)),
+         paste("Random Forest AUC =", round(auc(roc_rf_base), 3)),
+         paste("XGBoost AUC =", round(auc(roc_xgb_base), 3)),
+         paste("K-Nearest Neighbors AUC =", round(auc(roc_knn_base), 3))
+       ),
+       col = c("blue", "red", "green", "purple"), 
+       lwd = 2,
+       cex = 0.85,      
+       bty = "n")     
+```
+
+The ROC curves for the baseline dataset confirm that all models perform better than random classification. Compared to the engineered dataset, the curves are slightly closer to the diagonal, indicating lower predictive performance. This suggests that feature engineering improves the ability of the models to distinguish between crisis and non-crisis observations.

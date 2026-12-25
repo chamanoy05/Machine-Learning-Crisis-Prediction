@@ -1,0 +1,19 @@
+# Conclusion
+
+This thesis investigated the application of machine learning methods for the early prediction of financial crises, assessing if current data-driven models are capable of outperforming older approaches.\
+\
+The research was conducted on a long-term macro-financial dataset that spans several nations and historical periods. Two separate model specifications were explored: a baseline dataset utilising the original macroeconomic variables and an engineering dataset with freshly created indicators including credit growth and loan-to-GDP ratios. This gave a clear comparison of the impact of feature engineering on predictive performance.\
+\
+Four models were created: Logistic Regression, Random Forest, XGBoost and K-Nearest Neighbours. Logistic Regression was employed as a benchmark model due to its interpretability, but the additional models were included in order to capture nonlinear correlations and more complicated interactions within the data.
+
+The results indicate that the machine learning models perform better than the classic Logistic Regression model in terms of the predictive performance, especially on the designed dataset, where Logistic Regression achieved a baseline ROC AUC of only 0.635. Across the board, every single model experienced a significant performance leap when moving from the raw baseline data to the engineered features. Among the models, ensemble approaches such as Random Forest and XGBoost provided the most consistent and accurate results. Specifically, the Random Forest model came out on top on the engineered dataset, achieving the highest overall discriminatory power with an ROC AUC of 0.708 (or 0.71 on the ROC curve evaluation), an accuracy of 69.4%, and a sensitivity (recall) of 69.5%. It was closely followed by XGBoost, which reached an ROC AUC of 0.678 and an accuracy of 66.1%. These strong statistical gains validate their capacity to deal with complicated and non-linear patterns in financial data.\
+\
+At the same time, the results demonstrate that performance gains are not only due to the selection of the model, but also due to the quality of the data and the use of adequate feature engineering methods. The engineering variables contributed significantly to the improvement of the model performance, demonstrating that the explicit inclusion of financial imbalances improves predictive power.\
+\
+But the investigation also indicates a number of shortcomings. Financial crises are unusual phenomena, leading to class inequality and fundamentally difficult forecast. Moreover, while machine learning models give greater accuracy, they are less interpretable than classic econometric models, which might restrict their direct use in policy situations.\
+\
+Overall, this thesis illustrates that machine learning may be a beneficial addition to traditional methodologies in early warning systems. These strategies should be viewed not as replacements of traditional models, but as additional instruments to improve the identification of financial risks.\
+\
+Future work can examine more sophisticated methods such as deep learning models and strategies that enhance interpretability such as explainable AI techniques. Additional data sources and a larger dataset may further increase the predicting performance further.\
+\
+In summary, the combination of economic theory, meticulous data preparation and machine learning approaches indicates a potential route for enhancing the early identification of financial crises.
